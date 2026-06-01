@@ -1,0 +1,187 @@
+version: "3.9"
+
+services:
+
+  db_auth:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: db_auth
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - db_auth_data:/var/lib/postgresql/data
+    networks: [inmobiliaria_net]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      retries: 5
+
+  db_properties:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: db_properties
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - db_properties_data:/var/lib/postgresql/data
+    networks: [inmobiliaria_net]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      retries: 5
+
+  db_search:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: db_search
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - db_search_data:/var/lib/postgresql/data
+    networks: [inmobiliaria_net]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      retries: 5
+
+  db_contact:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: db_contact
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - db_contact_data:/var/lib/postgresql/data
+    networks: [inmobiliaria_net]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      retries: 5
+
+  db_reports:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: db_reports
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - db_reports_data:/var/lib/postgresql/data
+    networks: [inmobiliaria_net]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      retries: 5
+
+  auth-service:
+    build: ./auth-service
+    ports: ["8001:8001"]
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db_auth/db_auth
+      SECRET_KEY: "supersecretkey_change_in_prod"
+      ALGORITHM: "HS256"
+    depends_on:
+      db_auth:
+        condition: service_healthy
+    networks: [inmobiliaria_net]
+    restart: on-failure
+
+  properties-service:
+    build: ./properties-service
+    ports: ["8002:8002"]
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db_properties/db_properties
+      SECRET_KEY: "supersecretkey_change_in_prod"
+    volumes:
+      - uploads_data:/app/uploads
+    depends_on:
+      db_properties:
+        condition: service_healthy
+    networks: [inmobiliaria_net]
+    restart: on-failure
+
+  search-service:
+    build: ./search-service
+    ports: ["8003:8003"]
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db_search/db_search
+      PROPERTIES_SERVICE_URL: http://properties-service:8002
+    depends_on:
+      db_search:
+        condition: service_healthy
+      properties-service:
+        condition: service_started
+    networks: [inmobiliaria_net]
+    restart: on-failure
+
+  contact-service:
+    build: ./contact-service
+    ports: ["8004:8004"]
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db_contact/db_contact
+      SECRET_KEY: "supersecretkey_change_in_prod"
+    depends_on:
+      db_contact:
+        condition: service_healthy
+    networks: [inmobiliaria_net]
+    restart: on-failure
+
+  reports-service:
+    build: ./reports-service
+    ports: ["8005:8005"]
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db_reports/db_reports
+      SECRET_KEY: "supersecretkey_change_in_prod"
+      PROPERTIES_SERVICE_URL: http://properties-service:8002
+    depends_on:
+      db_reports:
+        condition: service_healthy
+    networks: [inmobiliaria_net]
+    restart: on-failure
+
+  gateway:
+    build: ./gateway
+    ports: ["8000:8000"]
+    environment:
+      AUTH_SERVICE_URL: http://auth-service:8001
+      PROPERTIES_SERVICE_URL: http://properties-service:8002
+      SEARCH_SERVICE_URL: http://search-service:8003
+      CONTACT_SERVICE_URL: http://contact-service:8004
+      REPORTS_SERVICE_URL: http://reports-service:8005
+      SECRET_KEY: "supersecretkey_change_in_prod"
+    depends_on:
+      - auth-service
+      - properties-service
+      - search-service
+      - contact-service
+      - reports-service
+    networks: [inmobiliaria_net]
+    restart: on-failure
+
+  frontend:
+    build: ./frontend
+    ports: ["3000:3000"]
+    environment:
+      REACT_APP_API_URL: http://localhost:8000
+    depends_on:
+      - gateway
+    networks: [inmobiliaria_net]
+
+  pgadmin:
+    image: dpage/pgadmin4
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@inmobiliaria.com
+      PGADMIN_DEFAULT_PASSWORD: admin
+    ports: ["5050:80"]
+    networks: [inmobiliaria_net]
+
+volumes:
+  db_auth_data:
+  db_properties_data:
+  db_search_data:
+  db_contact_data:
+  db_reports_data:
+  uploads_data:
+
+networks:
+  inmobiliaria_net:
+    driver: bridge
